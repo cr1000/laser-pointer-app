@@ -1,0 +1,112 @@
+/* Green means above the horizon, red means through the Earth, the same as the
+   two lasers. Nothing else in the app uses those two colors. */
+:root {
+  --bg: #10141c; --panel: #1a202c; --line: #2d3646; --text: #e9edf5; --dim: #a0abbe;
+  --key: #e9edf5; --green: #4be08a; --red: #ff7468; --warn: #f3c969;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  font: 17px/1.4 system-ui, sans-serif; -webkit-text-size-adjust: 100%;
+  font-variant-numeric: tabular-nums;
+}
+h2 { font-size: 17px; margin: 28px 0 8px; }
+h2:first-child { margin-top: 4px; }
+p { margin: 0 0 10px; }
+a { color: inherit; }
+
+button, input, select, textarea { font: inherit; color: inherit; border-radius: 10px; }
+button {
+  min-height: 44px; padding: 8px 16px; border: 1px solid var(--key);
+  background: var(--key); color: var(--bg); font-weight: 600; cursor: pointer; touch-action: manipulation;
+}
+button.quiet { background: none; color: var(--text); border-color: var(--line); }
+button.small { padding: 6px 14px; }
+button:disabled { opacity: .4; cursor: default; }
+/* 16px or more, or the iPhone zooms in when you tap a field. */
+input:not([type=checkbox]), select, textarea {
+  min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); background: var(--panel); min-width: 0;
+}
+textarea { width: 100%; font: 13px/1.5 ui-monospace, monospace; }
+:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+
+header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top)) 16px 8px; border-bottom: 1px solid var(--line);
+}
+#linkText { font-weight: 600; }
+#message { display: flex; gap: 12px; align-items: center; justify-content: space-between;
+  padding: 10px 16px; background: var(--warn); color: #221a04; }
+#message button { color: inherit; border-color: currentColor; }
+
+main { flex: 1; overflow-y: auto; padding: 14px 16px 24px; -webkit-overflow-scrolling: touch; }
+main > section { max-width: 620px; margin: 0 auto; }
+.filters { display: flex; gap: 10px; align-items: center; margin: 0 0 10px; }
+.filters input:not([type=checkbox]) { flex: 1; }
+.check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 15px; }
+.check input { width: 20px; height: 20px; accent-color: var(--key); }
+.note { color: var(--dim); font-size: 15px; }
+.credit { color: var(--dim); font-size: 13px; margin-top: 20px; }
+.row { display: flex; gap: 10px; align-items: center; }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { border-bottom: 1px solid var(--line); }
+.list button {
+  width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 12px; text-align: left;
+  background: none; border: 0; border-radius: 0; color: var(--text); font-weight: 400; padding: 9px 4px;
+}
+.list .name { font-weight: 600; overflow-wrap: anywhere; }
+.list .sub, .list .where { color: var(--dim); font-size: 14px; }
+.list .dir { text-align: right; }
+.list .where { text-align: right; }
+.list .up .dir { color: var(--green); }
+.list .down .dir { color: var(--red); }
+.list .blocked .dir { color: var(--dim); }
+.list button[aria-pressed=true] { background: var(--panel); box-shadow: inset 4px 0 var(--key); padding-left: 14px; }
+
+.steps { padding-left: 24px; margin: 0 0 16px; }
+.steps li { margin-bottom: 14px; }
+.steps .note { display: block; margin-top: 4px; }
+#compass { display: flex; align-items: center; gap: 20px; }
+#compass svg { width: 150px; flex: none; }
+.ring { fill: none; stroke: var(--line); stroke-width: 2; }
+.pointer { fill: var(--key); }
+#rose text { fill: var(--dim); font-size: 20px; font-weight: 600; text-anchor: middle; }
+#rose .n { fill: var(--text); }
+.big { font-size: 44px; font-weight: 700; line-height: 1.1; }
+
+#checkList { margin: 12px 0 0; }
+#checkList dt { font-weight: 600; }
+#checkList dd { margin: 0 0 10px; color: var(--dim); }
+
+footer { border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
+#target { display: flex; align-items: center; gap: 14px; padding: 12px 16px; max-width: 652px; margin: 0 auto; }
+#dial { width: 72px; flex: none; }
+.sky { fill: var(--bg); stroke: var(--line); stroke-width: 2; }
+.ground { fill: #273042; }
+.horizon { stroke: var(--dim); stroke-width: 1; }
+.hub { fill: var(--text); }
+#beam { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 3 6; }
+#beam.up { stroke: var(--green); }
+#beam.down { stroke: var(--red); }
+#beam.lit { stroke-width: 5; stroke-dasharray: none; }
+#targetText { flex: 1; min-width: 0; }
+#targetName { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#targetDir { font-size: 15px; }
+#targetNote { font-size: 14px; color: var(--dim); }
+#targetNote.warn { color: var(--warn); }
+#laser { min-width: 96px; min-height: 60px; flex: none; }
+#laser[aria-pressed=true] { background: none; color: var(--text); border-width: 2px; }
+#laser.lit.up { background: var(--green); border-color: var(--green); color: #04210f; }
+#laser.lit.down { background: var(--red); border-color: var(--red); color: #2b0502; }
+
+nav { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); }
+nav button { background: none; border: 0; border-radius: 0; color: var(--dim); min-height: 50px; padding: 4px; }
+nav button[aria-current=page] { color: var(--text); box-shadow: inset 0 3px var(--key); }
+
+dialog { max-width: 480px; width: calc(100% - 32px); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / .7); }
+dialog ul { padding-left: 20px; }
+dialog li { margin-bottom: 8px; }

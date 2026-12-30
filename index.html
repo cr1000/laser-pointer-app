@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Laser Pointer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#10141c">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <div id="linkText" role="status">Not connected</div>
+  <button id="connect" class="small">Connect</button>
+</header>
+
+<div id="message" role="alert" hidden><span></span><button class="small quiet" aria-label="Dismiss">OK</button></div>
+
+<main>
+  <section id="tab-sky">
+    <div class="filters">
+      <input id="skyFilter" type="search" placeholder="Find a planet or star" autocomplete="off" aria-label="Find a planet or star">
+      <label class="check"><input id="upOnly" type="checkbox"> Above horizon</label>
+    </div>
+    <p id="skyNote" class="note" hidden></p>
+    <ul id="skyList" class="list"></ul>
+  </section>
+
+  <section id="tab-places" hidden>
+    <form id="placeForm" class="filters">
+      <input id="placeQuery" type="search" placeholder="City, address, or 48.86, 2.35" autocomplete="off" aria-label="City, address or coordinates">
+      <button>Search</button>
+    </form>
+    <p id="placeNote" class="note" hidden></p>
+    <ul id="placeResults" class="list"></ul>
+    <h2 id="recentTitle" hidden>Recent places</h2>
+    <ul id="placeRecent" class="list"></ul>
+    <p class="credit">Search uses © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
+  </section>
+
+  <section id="tab-align" hidden>
+    <ol class="steps">
+      <li>Put the mount on a flat surface and check it with a bubble level.</li>
+      <li><button id="goHome">Go to home position</button>
+        <span id="homeNote" class="note"></span></li>
+      <li>Turn the laser on with the button at the bottom.</li>
+      <li><button id="startCompass">Start the compass</button>
+        <span class="note">Hold the phone flat, its top edge along the beam, at least 30 cm from the mount. The servos have magnets in them.</span></li>
+      <li>Turn the whole mount until the number below reads 0.</li>
+    </ol>
+    <div id="compass" hidden>
+      <svg viewBox="-110 -110 220 220" aria-hidden="true">
+        <circle r="100" class="ring"/>
+        <g id="rose"></g>
+        <path d="M0 -104 L7 -84 L-7 -84 Z" class="pointer"/>
+      </svg>
+      <div>
+        <div id="turnBy" class="big">–</div>
+        <div id="turnText"></div>
+        <div id="compassNote" class="note"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-settings" hidden>
+    <h2>Laser</h2>
+    <label class="row">Turn off after
+      <select id="minutes"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>15</option><option>30</option></select> minutes</label>
+
+    <h2>Your location</h2>
+    <p id="hereText"></p>
+    <button id="locate">Use the phone's location</button>
+    <form id="hereForm" class="filters">
+      <input id="hereInput" placeholder="Or type it: 40.69, -74.04" autocomplete="off" aria-label="Latitude and longitude">
+      <button class="quiet">Set</button>
+    </form>
+
+    <h2>Space station orbit</h2>
+    <p id="orbitText"></p>
+    <button id="orbitRefresh">Update now</button>
+    <details>
+      <summary>Paste it by hand</summary>
+      <p class="note">Two lines, starting with 1 and 2. Search the web for "ISS TLE".</p>
+      <textarea id="orbitPaste" rows="3" spellcheck="false" aria-label="ISS orbit, two lines"></textarea>
+      <button id="orbitUse" class="quiet">Use these lines</button>
+    </details>
+
+    <h2>Phone check</h2>
+    <p class="note">What this phone and browser can do. You don't need the mount for it.</p>
+    <button id="runCheck">Check this phone</button>
+    <dl id="checkList"></dl>
+
+    <h2>Mount</h2>
+    <p id="mountText"></p>
+    <button id="demo" class="quiet">Try it without the mount</button>
+    <button id="showSafety" class="quiet">Read the safety notice</button>
+  </section>
+</main>
+
+<footer>
+  <div id="target">
+    <svg id="dial" viewBox="-52 -52 104 104" aria-hidden="true">
+      <circle r="48" class="sky"/>
+      <path d="M-48 0 A48 48 0 0 0 48 0 Z" class="ground"/>
+      <line x1="-48" y1="0" x2="48" y2="0" class="horizon"/>
+      <line id="beam" x1="0" y1="0" x2="0" y2="0"/>
+      <circle r="3.5" class="hub"/>
+    </svg>
+    <div id="targetText">
+      <strong id="targetName">Pick a target</strong>
+      <div id="targetDir"></div>
+      <div id="targetNote"></div>
+    </div>
+    <button id="laser" disabled aria-pressed="false">Laser on</button>
+  </div>
+  <nav>
+    <button data-tab="sky" aria-current="page">Sky</button>
+    <button data-tab="places">Places</button>
+    <button data-tab="align">Align</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+</footer>
+
+<dialog id="safety">
+  <h2>Before you use the laser</h2>
+  <ul>
+    <li>Never look into the beam, and never point it at people, animals or shiny surfaces.</li>
+    <li>Never point it at an aircraft. In the US that's a federal crime. If one is anywhere near the beam, turn the laser off.</li>
+    <li>Don't look toward the Sun to see where the laser points.</li>
+    <li>The mount moves by itself. It goes dark during big moves and comes back on when it arrives.</li>
+    <li>If anything seems wrong, unplug the mount.</li>
+  </ul>
+  <button id="safetyOk">I understand</button>
+</dialog>
+
+<!-- Plain scripts, loaded in order. Each one can use what's above it. -->
+<script src="lib/astronomy.browser.min.js"></script>
+<script src="lib/satellite.min.js"></script>
+<script src="lib/geomag.min.js"></script>
+<script src="stars.js"></script>
+<script src="targets.js"></script>
+<script src="device.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
