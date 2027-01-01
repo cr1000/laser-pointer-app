@@ -7,7 +7,7 @@
 //
 // Both report through one function, onChange(), after updating `state`.
 
-const PROTOCOL_VERSION = 1;            // must match config.h in the firmware
+const PROTOCOL_VERSION = 2;            // must match config.h in the firmware
 const UUID_SERVICE = '7d0a0001-5b1e-4c0f-9a53-2f6c1e84b7a1';
 const UUID_CMD     = '7d0a0002-5b1e-4c0f-9a53-2f6c1e84b7a1';
 const UUID_STATUS  = '7d0a0003-5b1e-4c0f-9a53-2f6c1e84b7a1';
@@ -20,9 +20,10 @@ function freshState() {
     front: true,                       // front = green, back = red
     moving: false,
     secondsLeft: 0,
+    arrivals: 0,                       // counts the moves it has finished
     deadZone: false,                   // it refused the last target
     az: null, alt: null,               // where it last said it points
-    limits: { pan: [-85.5, 85.5], tilt: [4.3, 175.7] },   // until it reports its own
+    limits: { pan: [-85.5, 85.5], tilt: [4.3, 175.7], trim: [0, 0] },   // until it reports its own
     firmware: '',
     protocol: null,
   };
@@ -109,8 +110,8 @@ class MountDevice {
   // the newest direction matters, and laser off goes ahead of everything.
   send(command) {
     if (this.state.link !== 'on') return;
-    if (command[0] === 'P' || command === 'H')
-      this.queue = this.queue.filter(c => c[0] !== 'P' && c !== 'H');
+    if ('PHJD'.includes(command[0]))
+      this.queue = this.queue.filter(c => !'PHJD'.includes(c[0]));
     if (command === 'L 0') this.queue = ['L 0', ...this.queue.filter(c => c[0] !== 'L')];
     else this.queue.push(command);
     this.pump();
@@ -141,6 +142,9 @@ class MountDevice {
   }
 
   point(az, alt) { this.send(`P ${az.toFixed(2)} ${alt.toFixed(2)}`); }
+  // Jump is always dark on the way. Draw is a slow line with the laser on.
+  jump(az, alt)  { this.send(`J ${az.toFixed(2)} ${alt.toFixed(2)}`); }
+  draw(az, alt)  { this.send(`D ${az.toFixed(2)} ${alt.toFixed(2)}`); }
   home()         { this.send('H'); }
   laser(on)      { this.send(on ? 'L 1' : 'L 0'); }
   limitMinutes(n) { this.send('T ' + n); }
@@ -162,16 +166,17 @@ function readStatusLine(state, line) {
     case 'A':
       state.az = Number(w[1]);
       state.alt = Number(w[2]);
+      state.arrivals++;
       return true;
     case 'R':
-      state.limits[w[1] === 'P' ? 'pan' : 'tilt'] = [Number(w[2]), Number(w[3])];
+      state.limits[w[1] === 'P' ? 'pan' : w[1] === 'T' ? 'tilt' : 'trim'] = [Number(w[2]), Number(w[3])];
       return true;
     case 'V':
       state.protocol = Number(w[1]);
       state.firmware = w[2] || '';
       return true;
     case 'OK':
-      if (w[1] === 'P' || w[1] === 'H') state.deadZone = false;
+      if (w[1] && 'PHJD'.includes(w[1])) state.deadZone = false;
       return true;
     case 'ERR':
       if (w.includes('DEAD_ZONE')) state.deadZone = true;
@@ -216,15 +221,15 @@ class DemoDevice {
     s.lit = s.armed && !this.dark && !s.deadZone;
     this.onChange();
   }
-  goTo(p) {
+  goTo(p, dark) {
     const size = Math.max(Math.abs(p.pan - this.pose.pan), Math.abs(p.tilt - this.pose.tilt));
-    if (p.front !== this.pose.front || size > 5) this.dark = true;
+    if (p.front !== this.pose.front || size > 5 || dark) this.dark = true;
+    clearTimeout(this.moveTimer);
     this.pose = p;
     this.state.front = p.front;
     this.state.deadZone = false;
     if (this.dark) {
       this.state.moving = true;
-      clearTimeout(this.moveTimer);
       this.moveTimer = setTimeout(() => this.arrive(), 400 + size / 60 * 1000);
     } else this.arrive();
     this.light();
@@ -234,13 +239,26 @@ class DemoDevice {
     if (tilt > 90) { pan += 180; tilt = 180 - tilt; }
     if (!front) { pan += 180; tilt = -tilt; }
     Object.assign(this.state, { az: ((pan % 360) + 360) % 360, alt: tilt, moving: false });
+    this.state.arrivals++;
     this.dark = false;
     this.light();
   }
-  point(az, alt) {
+  point(az, alt) { this.aim(az, alt, false); }
+  jump(az, alt)  { this.aim(az, alt, true); }
+  draw(az, alt) {
+    // Lit all the way, at the speed the firmware uses, 5 degrees a second.
+    clearTimeout(this.moveTimer);
+    const seconds = angleBetween(this.state, { az, alt }) / 5;
+    const best = posesFor(az, alt, this.state.limits)[0];
+    if (!best) { this.state.deadZone = true; this.light(); return; }
+    this.state.moving = true;
+    this.moveTimer = setTimeout(() => { this.pose = best; this.arrive(); }, seconds * 1000);
+    this.light();
+  }
+  aim(az, alt, dark) {
     const cost = p => Math.max(Math.abs(p.pan - this.pose.pan), Math.abs(p.tilt - this.pose.tilt));
     const best = posesFor(az, alt, this.state.limits).sort((a, b) => cost(a) - cost(b))[0];
-    if (best) this.goTo(best);
+    if (best) this.goTo(best, dark);
     else { this.state.deadZone = true; this.light(); }
   }
   home() { this.goTo({ front: true, pan: 0, tilt: Math.max(0, this.state.limits.tilt[0]) }); }

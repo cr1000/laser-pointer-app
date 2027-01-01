@@ -27,6 +27,16 @@
     <ul id="skyList" class="list"></ul>
   </section>
 
+  <section id="tab-constellations" hidden>
+    <div class="filters">
+      <input id="figureFilter" type="search" placeholder="Find a constellation" autocomplete="off" aria-label="Find a constellation">
+      <label class="check"><input id="figureUp" type="checkbox"> Above horizon</label>
+    </div>
+    <p class="note">The mount points at the center. Turn the laser on and it slowly traces the figure, over and over.</p>
+    <p id="figureNote" class="note" hidden></p>
+    <ul id="figureList" class="list"></ul>
+  </section>
+
   <section id="tab-places" hidden>
     <form id="placeForm" class="filters">
       <input id="placeQuery" type="search" placeholder="City, address, or 48.86, 2.35" autocomplete="off" aria-label="City, address or coordinates">
@@ -113,9 +123,12 @@
       <div id="targetNote"></div>
     </div>
     <button id="laser" disabled aria-pressed="false">Laser on</button>
+    <div id="targetMiss"></div>
   </div>
+  <div id="traceBar" hidden><span id="traceText"></span><button id="traceButton" class="small quiet">Stop tracing</button></div>
   <nav>
     <button data-tab="sky" aria-current="page">Sky</button>
+    <button data-tab="constellations">Constellations</button>
     <button data-tab="places">Places</button>
     <button data-tab="align">Align</button>
     <button data-tab="settings">Settings</button>
@@ -126,7 +139,7 @@
   <h2>Before you use the laser</h2>
   <ul>
     <li>Never look into the beam, and never point it at people, animals or shiny surfaces.</li>
-    <li>Never point it at an aircraft. In the US that's a federal crime. If one is anywhere near the beam, turn the laser off.</li>
+    <li>Never point it at an aircraft. In the US that's a federal crime. If one is anywhere near the beam, turn the laser off. Tracing a constellation sweeps the beam, so watch the whole area.</li>
     <li>Don't look toward the Sun to see where the laser points.</li>
     <li>The mount moves by itself. It goes dark during big moves and comes back on when it arrives.</li>
     <li>If anything seems wrong, unplug the mount.</li>
@@ -139,6 +152,7 @@
 <script src="lib/satellite.min.js"></script>
 <script src="lib/geomag.min.js"></script>
 <script src="stars.js"></script>
+<script src="constellations.js"></script>
 <script src="targets.js"></script>
 <script src="device.js"></script>
 <script src="app.js"></script>

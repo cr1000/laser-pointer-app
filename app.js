@@ -31,7 +31,7 @@ let armedBefore = false;
 let userTurnedOff = false;
 
 const now = () => new Date();
-const POINT_EVERY = { iss: 1000, planet: 10000, star: 10000, place: 10000 };
+const POINT_EVERY = { iss: 1000, constellation: 10000, planet: 10000, star: 10000, place: 10000 };
 const KEEPALIVE_MS = 10000;                // the mount goes dark after 60 s of silence
 
 // ---------- messages ----------
@@ -82,7 +82,7 @@ function useDevice(d) {
   d.connect();
 }
 
-let linkBefore = 'off', protocolChecked = false;
+let linkBefore = 'off', limitsBefore = '', protocolChecked = false;
 
 function deviceChanged() {
   if (!device) return;
@@ -95,6 +95,12 @@ function deviceChanged() {
     device.refresh();
     if (target) pointNow();
     else homing = false;
+  }
+  // The mount has just told us how far it can turn: aim again with that.
+  const limits = JSON.stringify(s.limits);
+  if (limits !== limitsBefore) {
+    limitsBefore = limits;
+    if (target && s.link === 'on' && !tracing) pointNow();
   }
   if (s.protocol !== null && !protocolChecked) {
     protocolChecked = true;
@@ -168,16 +174,23 @@ function targetDirection() {
   return target && here ? directionOf(target, here, now(), { issRecord }) : null;
 }
 
+const limitsNow = () => (device ? device.state : freshState()).limits;
+
+// Where to really aim: at the target, or as close to it as the mount can get.
+const aimFor = d => d && nearestReachable(d.az, d.alt, limitsNow());
+
 function pointNow() {
   lastSent = Date.now();
   if (!linkOn()) return;
-  const d = targetDirection();
-  if (d) device.point(d.az, d.alt);
+  const aim = aimFor(targetDirection());
+  if (aim) device.point(aim.az, aim.alt);
   else device.refresh();
 }
 
 function choose(t) {
   if (!here) { say('Set your location first, in Settings.'); openTab('settings'); return; }
+  stopTracing();
+  tracePaused = false;
   target = t;
   homing = false;
   if (t.kind === 'place') {
@@ -191,6 +204,7 @@ function choose(t) {
 }
 
 $('goHome').onclick = () => {
+  stopTracing();
   target = null;
   homing = true;
   if (linkOn()) { device.home(); lastSent = Date.now(); }
@@ -198,13 +212,18 @@ $('goHome').onclick = () => {
   showLists();
 };
 
+const timeLeft = s => `${Math.floor(s.secondsLeft / 60)}:${String(s.secondsLeft % 60).padStart(2, '0')}`;
+
 function showTarget() {
   const s = device ? device.state : freshState();
   const d = targetDirection();
   const beam = $('beam');
-  const shown = d || (homing && s.alt !== null ? { az: s.az, alt: s.alt } : null);
+  const aim = aimFor(d);
+  const shown = aim || (homing && s.alt !== null ? { az: s.az, alt: s.alt } : null);
   $('targetName').textContent = target ? target.name : homing ? 'Home position' : 'Pick a target';
-  $('targetDir').textContent = shown ? directionText(shown) : '';
+  $('targetDir').textContent = shown ? directionText(d || shown) : '';
+  const off = d ? offsetText(aim, d) : '';
+  $('targetMiss').textContent = off ? `As close as the mount can turn. ${target.name} is ${off}.` : '';
   if (shown) {
     beam.setAttribute('x2', 44 * Math.cos(shown.alt * DEG));
     beam.setAttribute('y2', -44 * Math.sin(shown.alt * DEG));
@@ -214,28 +233,115 @@ function showTarget() {
   let text = '', warn = false;
   if (target && !d) { text = 'No orbit data yet. Get it in Settings.'; warn = true; }
   else if (s.link !== 'on') text = shown ? 'Connect to point at it' : '';
-  else if (s.deadZone) { text = "The mount can't reach this direction"; warn = true; }
-  else if (s.moving && s.armed) text = 'Moving, laser dark';
+  else if (s.deadZone) { text = "The mount can't turn that far"; warn = true; }
+  else if (tracing && s.lit) text = `Tracing, ${timeLeft(s)} left`;
+  else if (s.moving && s.armed && !s.lit) text = 'Moving, laser dark';
   else if (s.moving) text = 'Moving';
-  else if (s.lit) text = `Laser on, ${Math.floor(s.secondsLeft / 60)}:${String(s.secondsLeft % 60).padStart(2, '0')} left`;
+  else if (s.lit) text = `Laser on, ${timeLeft(s)} left`;
   else if (target) text = target.kind === 'place' ? 'Pointing' : 'Tracking';
   if (!warn && target && target.kind === 'place' && d && !s.lit && !s.moving) text += (text ? ', ' : '') + distanceText(d.km);
   $('targetNote').textContent = text;
   $('targetNote').classList.toggle('warn', warn);
+  showTraceBar();
 }
+
+// ---------- tracing a constellation ----------
+// With the laser on: wait at the center, draw every line, go back, repeat.
+// The mount draws one line at a time and reports each arrival.
+
+let tracing = null;                        // { stopped, line, lines, complete } while it runs
+let tracePaused = false;                   // the Stop button was pressed
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function stopTracing() {
+  if (tracing) tracing.stopped = true;
+  tracing = null;
+}
+
+function maybeTrace() {
+  if (tracing || tracePaused || !target || target.kind !== 'constellation' || !linkOn()) return;
+  const s = device.state;
+  if (s.lit && !s.moving) traceFigure(target, device);
+}
+
+async function traceFigure(t, d) {
+  const run = tracing = { stopped: false, line: 0, lines: 0, complete: true };
+  const ok = () => !run.stopped && device === d && d.state.link === 'on' && d.state.armed;
+  // Sends one move and waits for the mount to say it has arrived.
+  const move = async (kind, p) => {
+    const before = d.state.arrivals, started = Date.now();
+    lastSent = started;
+    if (kind === 'draw') d.draw(p.az, p.alt); else d.jump(p.az, p.alt);
+    while (ok() && d.state.arrivals === before && Date.now() - started < 25000) await sleep(30);
+    return ok() && d.state.arrivals !== before;
+  };
+  const wait = async ms => { for (let i = 0; i < ms && ok(); i += 100) await sleep(100); return ok(); };
+
+  while (await wait(2500)) {
+    const { strokes, complete } = figureStrokes(t, here, now(), d.state.limits);
+    run.complete = complete;
+    run.lines = strokes.reduce((n, s) => n + s.length - 1, 0);
+    run.line = 0;
+    if (!run.lines) break;
+    let fine = true;
+    for (const stroke of strokes) {
+      fine = await move('jump', stroke[0]);
+      for (let i = 1; fine && i < stroke.length; i++) {
+        run.line++;
+        showTarget();
+        fine = await move('draw', stroke[i]);
+      }
+      if (!fine) break;
+    }
+    if (!fine) break;
+    const center = aimFor(directionOf(t, here, now()));
+    if (!await move('jump', center)) break;
+  }
+  // Ended here by itself, such as when the laser's time ran out. If it was
+  // stopped for a new target, that target is already on its way.
+  if (tracing === run) {
+    tracing = null;
+    if (!run.lines && d.state.armed) tracePaused = true;     // nothing to draw: don't keep trying
+    pointNow();
+    showTarget();
+  }
+}
+
+function showTraceBar() {
+  const show = !!target && target.kind === 'constellation' && linkOn();
+  $('traceBar').hidden = !show;
+  if (!show) return;
+  const s = device.state;
+  const { strokes, complete } = figureStrokes(target, here, now(), s.limits);
+  const part = complete ? '' : ' The parts the mount can\'t turn to are left out.';
+  $('traceText').textContent = !strokes.length ? "The mount can't turn far enough to trace any of it."
+    : (tracing && tracing.line ? `Line ${tracing.line} of ${tracing.lines}.` : tracePaused ? 'Tracing is stopped.'
+      : s.armed ? 'Tracing starts at the center.' : 'Turn the laser on to trace it.') + part;
+  $('traceButton').hidden = !strokes.length || (!tracing && !tracePaused);
+  $('traceButton').textContent = tracePaused ? 'Trace' : 'Stop tracing';
+}
+
+$('traceButton').onclick = () => {
+  tracePaused = !tracePaused;
+  if (tracePaused) { stopTracing(); pointNow(); }
+  showTarget();
+};
 
 // One heartbeat for everything that repeats.
 setInterval(() => {
   if (document.hidden) return;
-  if (linkOn()) {
+  if (linkOn() && !tracing) {
     const every = target ? POINT_EVERY[target.kind] : KEEPALIVE_MS;
     if (Date.now() - lastSent >= every) pointNow();
   }
+  maybeTrace();
   showTarget();
 }, 500);
 
 // Leaving the app stops the tracking, so the laser must not stay on.
 function leaving() {
+  stopTracing();
   if (linkOn() && device.state.armed) { userTurnedOff = true; device.laser(false); }
 }
 document.addEventListener('visibilitychange', () => {
@@ -265,12 +371,13 @@ async function keepAwake() {
 // ---------- lists ----------
 
 const sky = skyTargets();
+const figures = constellationTargets();
 
 function makeRow(t, d) {
   const li = document.createElement('li');
   const b = document.createElement('button');
-  const reach = d && canReach(d.az, d.alt, (device ? device.state : freshState()).limits);
-  li.className = !d || !reach ? 'blocked' : d.alt >= 0 ? 'up' : 'down';
+  const miss = d ? angleBetween(d, aimFor(d)) : 0;
+  li.className = !d ? 'blocked' : d.alt >= 0 ? 'up' : 'down';
   b.setAttribute('aria-pressed', !!target && target.id === t.id);
   const add = (cls, text) => {
     const s = document.createElement('span');
@@ -281,8 +388,8 @@ function makeRow(t, d) {
   add('name', t.name);
   add('dir', d ? directionText(d) : '–');
   add('sub', t.kind === 'star' ? t.constellation : t.kind === 'planet' ? kindOf(t.name)
-    : t.kind === 'iss' ? 'Satellite' : t.detail || '');
-  add('where', !d ? (t.kind === 'iss' ? 'No orbit data yet' : '') : !reach ? 'Out of reach'
+    : t.kind === 'constellation' ? t.meaning : t.kind === 'iss' ? 'Satellite' : t.detail || '');
+  add('where', !d ? (t.kind === 'iss' ? 'No orbit data yet' : '') : miss >= 0.5 ? `Closest it can turn: ${miss < 1 ? 'under 1' : Math.round(miss)}° off`
     : t.kind === 'place' ? distanceText(d.km) : d.alt >= 0 ? 'Above the horizon' : 'Through the Earth');
   b.onclick = () => choose(t);
   li.append(b);
@@ -308,6 +415,21 @@ function showSky() {
   if (here && !rows.length) note($('skyNote'), 'Nothing matches.');
 }
 
+function showFigures() {
+  note($('figureNote'), here ? '' : 'Set your location in Settings to see where everything is.');
+  const date = now(), sh = shared(date);
+  const words = $('figureFilter').value.trim().toLowerCase();
+  const rows = [];
+  for (const t of figures) {                // already sorted, the easiest to see first
+    if (words && !(t.name + ' ' + t.meaning).toLowerCase().includes(words)) continue;
+    const d = here ? directionOf(t, here, date, sh) : null;
+    if ($('figureUp').checked && !(d && d.alt >= 0)) continue;
+    rows.push(makeRow(t, d));
+  }
+  $('figureList').replaceChildren(...rows);
+  if (here && !rows.length) note($('figureNote'), 'Nothing matches.');
+}
+
 function showPlaces() {
   const row = p => makeRow(p, here ? placeDirection(here, p) : null);
   $('placeResults').replaceChildren(...results.map(row));
@@ -317,11 +439,14 @@ function showPlaces() {
 
 function showLists() {
   if (!$('tab-sky').hidden) showSky();
+  if (!$('tab-constellations').hidden) showFigures();
   if (!$('tab-places').hidden) showPlaces();
 }
 setInterval(() => { if (!document.hidden) showLists(); }, 10000);
 $('skyFilter').oninput = showSky;
 $('upOnly').onchange = showSky;
+$('figureFilter').oninput = showFigures;
+$('figureUp').onchange = showFigures;
 
 // ---------- places ----------
 
